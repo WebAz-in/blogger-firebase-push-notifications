@@ -1,0 +1,84 @@
+<button type="button" id="push-enable">Enable notifications</button>
+<button type="button" id="push-disable" hidden>Disable notifications</button>
+<p id="push-status" role="status" aria-live="polite"></p>
+<textarea id="push-test-token" hidden readonly aria-label="Test browser token"></textarea>
+
+<script type="module">
+  import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js';
+  import { getMessaging, getToken, deleteToken, onMessage, isSupported }
+    from 'https://www.gstatic.com/firebasejs/10.13.2/firebase-messaging.js';
+
+  const config = {
+    apiKey: 'YOUR_FIREBASE_WEB_API_KEY',
+    authDomain: 'YOUR_PROJECT_ID.firebaseapp.com',
+    projectId: 'YOUR_PROJECT_ID',
+    messagingSenderId: 'YOUR_SENDER_ID',
+    appId: 'YOUR_APP_ID'
+  };
+  const vapidKey = 'YOUR_PUBLIC_VAPID_KEY';
+  const enable = document.getElementById('push-enable');
+  const disable = document.getElementById('push-disable');
+  const status = document.getElementById('push-status');
+  const tokenBox = document.getElementById('push-test-token');
+
+  (async () => {
+    if (!window.isSecureContext || !await isSupported()) {
+      enable.disabled = true;
+      status.textContent = 'Push notifications are not supported in this browser.';
+      return;
+    }
+    if (Object.values(config).some(value => value.includes('YOUR_')) || vapidKey.includes('YOUR_')) {
+      enable.disabled = true;
+      status.textContent = 'Replace the example Firebase settings first.';
+      return;
+    }
+    const messaging = getMessaging(initializeApp(config));
+    onMessage(messaging, payload => {
+      status.textContent = payload.notification?.title || 'New notification received.';
+    });
+    enable.addEventListener('click', async () => {
+      enable.disabled = true;
+      try {
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') {
+          status.textContent = 'Notifications were not enabled. Check your browser site settings.';
+          return;
+        }
+        const expected = new URL('/firebase-messaging-sw.js', location.origin).href;
+        const root = new URL('/', location.origin).href;
+        const registrations = await navigator.serviceWorker.getRegistrations();
+        const existing = registrations.find(reg => reg.scope === root);
+        if (existing && [existing.active, existing.waiting, existing.installing]
+            .some(worker => worker && worker.scriptURL !== expected)) {
+          status.textContent = 'An existing PWA worker needs manual Firebase integration. Nothing was replaced.';
+          return;
+        }
+        const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js', { scope: '/' });
+        const ready = await navigator.serviceWorker.ready;
+        if (ready.scope !== registration.scope ||
+            ready.active?.scriptURL !== expected) {
+          status.textContent = 'The correct worker is not active yet. Reload and try again.';
+          return;
+        }
+        const token = await getToken(messaging, { vapidKey, serviceWorkerRegistration: registration });
+        if (!token) throw new Error('No registration token');
+        tokenBox.value = token;
+        tokenBox.hidden = false;
+        disable.hidden = false;
+        status.textContent = 'Enabled. Copy the test token to your private test environment.';
+      } catch {
+        status.textContent = 'Could not enable notifications. Verify FCM settings and the service worker URL.';
+      } finally { enable.disabled = false; }
+    });
+    if (Notification.permission === 'granted') disable.hidden = false;
+    disable.addEventListener('click', async () => {
+      try {
+        await deleteToken(messaging);
+        tokenBox.value = '';
+        tokenBox.hidden = true;
+        disable.hidden = true;
+        status.textContent = 'Subscription removed. You can also revoke permission in site settings.';
+      } catch { status.textContent = 'Could not remove subscription. Try again.'; }
+    });
+  })().catch(() => { status.textContent = 'Firebase setup failed.'; });
+</script>

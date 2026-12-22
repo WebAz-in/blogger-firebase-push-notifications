@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blogger Push • Interface Demo</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f9;color:#182337;font:16px/1.6 system-ui,sans-serif}main{max-width:640px;margin:48px auto;padding:24px}h1{font-size:clamp(24px,5vw,36px);line-height:1.2}section{background:white;border:1px solid #dfe5ed;padding:24px;border-radius:14px;margin:18px 0}button{border:0;padding:12px 16px;border-radius:8px;background:#175cd3;color:#fff;font:inherit;cursor:pointer;margin:4px 8px 4px 0}button:disabled{opacity:.45;cursor:default}button.secondary{background:#e9eef5;color:#182337}button:focus-visible{outline:3px solid #75aaff;outline-offset:3px}small{color:#4b596d}a{color:#175cd3}#preview{border-left:4px solid #175cd3;padding:12px;background:#f4f7ff}#state{font-weight:600}
+</style>
+<main><small>WebAZ · Local simulation</small><h1>Blogger push notifications</h1>
+<p>Try the subscription interface without connecting Firebase or requesting browser permission.</p>
+<section><h2>Subscription</h2><p id="state" role="status" aria-live="polite">Not subscribed</p><button id="enable">Enable notifications</button><button class="secondary" id="disable" disabled>Unsubscribe</button></section>
+<section><h2>Test notification</h2><button id="send" disabled>Send simulated message</button><div id="preview" hidden role="status" aria-live="polite"><strong>New post from your blog</strong><div>Your notification preview is working.</div></div></section>
+<p><small>No real push messages, network requests, visitor identifiers or data storage. <a href="https://www.webaz.in/">WebAZ tutorials</a>.</small></p></main>
+<script>
+const enable = document.getElementById('enable'), disable = document.getElementById('disable'), send = document.getElementById('send'), state = document.getElementById('state'), preview = document.getElementById('preview');
+function setSubscribed(value) {
+  enable.disabled = value; disable.disabled = !value; send.disabled = !value;
+  state.textContent = value ? 'Subscribed (simulation)' : 'Not subscribed';
+  if (!value) preview.hidden = true;
+}
+enable.addEventListener('click', () => setSubscribed(true));
+disable.addEventListener('click', () => setSubscribed(false));
+send.addEventListener('click', () => { if (!send.disabled) preview.hidden = false; });
+</script></html>

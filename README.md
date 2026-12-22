@@ -6,6 +6,21 @@ Maintained for [WebAZ — Blogger tutorials and web development resources](https
 
 > This beginner-friendly demo sends notifications to one consenting test browser. It does not collect visitor tokens or send bulk campaigns. A production subscriber database, unsubscribe flow and protected administration dashboard are separate additions. The example uses a pinned Firebase SDK and its registration-token API; Firebase now recommends migrating to Firebase Installation IDs.
 
+## Downloadable examples
+
+- [Cloudflare Worker](cloudflare/worker.mjs) — serves the messaging service worker.
+- [Blogger gadget](blogger/notification-gadget.html) — opt-in and unsubscribe test snippet.
+- [Offline interface demo](demo/index.html) — download and open locally; no Firebase account or permission required.
+- [Private test sender](tools/send-notification.cjs) — run with your own credentials.
+- [Deployment checklist](docs/deployment-checklist.md) and [PWA integration notes](docs/pwa-integration.md).
+- [Privacy and security](SECURITY.md) and [contribution guidelines](CONTRIBUTING.md).
+
+Run the Worker response tests with Node.js 20 or later:
+
+```bash
+node --test
+```
+
 ## Before you begin
 
 - A Blogger site with a custom HTTPS domain.
@@ -101,9 +116,14 @@ Back up your Blogger theme. For testing, go to Layout → Add a Gadget → HTML/
   const tokenBox = document.getElementById('push-test-token');
 
   (async () => {
-    if (!await isSupported()) {
+    if (!window.isSecureContext || !await isSupported()) {
       enable.disabled = true;
       status.textContent = 'Push notifications are not supported in this browser.';
+      return;
+    }
+    if (Object.values(config).some(value => value.includes('YOUR_')) || vapidKey.includes('YOUR_')) {
+      enable.disabled = true;
+      status.textContent = 'Replace the example Firebase settings first.';
       return;
     }
     const messaging = getMessaging(initializeApp(config));
@@ -118,9 +138,24 @@ Back up your Blogger theme. For testing, go to Layout → Add a Gadget → HTML/
           status.textContent = 'Notifications were not enabled. Check your browser site settings.';
           return;
         }
-        const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
-        await navigator.serviceWorker.ready;
+        const expected = new URL('/firebase-messaging-sw.js', location.origin).href;
+        const root = new URL('/', location.origin).href;
+        const registrations = await navigator.serviceWorker.getRegistrations();
+        const existing = registrations.find(reg => reg.scope === root);
+        if (existing && [existing.active, existing.waiting, existing.installing]
+            .some(worker => worker && worker.scriptURL !== expected)) {
+          status.textContent = 'An existing PWA worker needs manual Firebase integration. Nothing was replaced.';
+          return;
+        }
+        const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js', { scope: '/' });
+        const ready = await navigator.serviceWorker.ready;
+        if (ready.scope !== registration.scope ||
+            ready.active?.scriptURL !== expected) {
+          status.textContent = 'The correct worker is not active yet. Reload and try again.';
+          return;
+        }
         const token = await getToken(messaging, { vapidKey, serviceWorkerRegistration: registration });
+        if (!token) throw new Error('No registration token');
         tokenBox.value = token;
         tokenBox.hidden = false;
         disable.hidden = false;
@@ -150,17 +185,22 @@ Use a trusted machine with Node.js installed. Keep a Firebase service-account ke
 ```bash
 npm install firebase-admin
 export GOOGLE_APPLICATION_CREDENTIALS=/secure/path/to/service-account.json
+export FIREBASE_PROJECT_ID=YOUR_PROJECT_ID
+export PUSH_TEST_LINK=https://www.example.com/
 ```
 
-Create a local `send-test.cjs` file. Enter your consenting test browser's token privately when you run it.
+Create a local `send-notification.cjs` file. Enter your consenting test browser's token privately when you run it.
 
 ```javascript
 const { initializeApp, applicationDefault } = require('firebase-admin/app');
 const { getMessaging } = require('firebase-admin/messaging');
 const readline = require('node:readline/promises');
 
-initializeApp({ credential: applicationDefault(), projectId: 'YOUR_PROJECT_ID' });
+initializeApp({ credential: applicationDefault(), projectId: process.env.FIREBASE_PROJECT_ID || 'YOUR_PROJECT_ID' });
 (async () => {
+  if (!process.env.FIREBASE_PROJECT_ID) throw new Error('Missing FIREBASE_PROJECT_ID');
+  const link = new URL(process.env.PUSH_TEST_LINK || 'https://www.example.com/');
+  if (link.protocol !== 'https:') throw new Error('Use an HTTPS test link');
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   const token = (await rl.question('Private test browser token: ')).trim();
   rl.close();
@@ -168,7 +208,7 @@ initializeApp({ credential: applicationDefault(), projectId: 'YOUR_PROJECT_ID' }
   await getMessaging().send({
     token,
     notification: { title: 'Hello from Blogger!', body: 'Your push notification is working.' },
-    webpush: { fcmOptions: { link: 'https://www.example.com/' } }
+    webpush: { fcmOptions: { link: link.href } }
   });
   console.log('FCM accepted the test message.');
 })().catch(() => { console.error('Sending failed. Check your credentials and test token.'); process.exitCode = 1; });
@@ -177,7 +217,7 @@ initializeApp({ credential: applicationDefault(), projectId: 'YOUR_PROJECT_ID' }
 Run it from your private test environment:
 
 ```bash
-node send-test.cjs
+node send-notification.cjs
 ```
 
 Keep the Blogger tab in the background for the system notification test. When the tab is active, the sample updates its status message instead. Actual delivery depends on browser support, network connectivity, user permission and system notification settings.
